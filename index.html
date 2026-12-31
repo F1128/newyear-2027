@@ -741,7 +741,7 @@
     }
 
     function armAutoplayUnlock() {
-      const events = ['pointerdown', 'touchstart', 'keydown'];
+      const events = ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'wheel'];
       const unlock = (event) => {
         if (event.type !== 'keydown' && event.target?.closest?.('#audio-btn')) return;
         events.forEach((type) => window.removeEventListener(type, unlock, true));
@@ -762,6 +762,18 @@
       events.forEach((type) => window.addEventListener(type, unlock, true));
     }
 
+    function tryWeixinAutoplay() {
+      if (!window.WeixinJSBridge || typeof window.WeixinJSBridge.invoke !== 'function') return false;
+      try {
+        window.WeixinJSBridge.invoke('getNetworkType', {}, () => {
+          if (musicDesired) tryPlayBackgroundMusic();
+        });
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
+
     backgroundMusic.addEventListener('playing', () => setMusicButtonState(true));
     backgroundMusic.addEventListener('pause', () => setMusicButtonState(false));
     audioBtn.addEventListener('click', () => {
@@ -778,7 +790,20 @@
     });
 
     tryPlayBackgroundMusic();
+    tryWeixinAutoplay();
     armAutoplayUnlock();
+    document.addEventListener('WeixinJSBridgeReady', () => {
+      if (musicDesired) {
+        tryWeixinAutoplay();
+        tryPlayBackgroundMusic();
+      }
+    }, false);
+    window.addEventListener('pageshow', () => {
+      if (musicDesired && backgroundMusic.paused) tryPlayBackgroundMusic();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && musicDesired && backgroundMusic.paused) tryPlayBackgroundMusic();
+    });
 
     // 全屏沉浸切换
     const fullscreenBtn = document.getElementById('fullscreen-btn');
