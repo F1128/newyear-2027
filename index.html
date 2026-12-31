@@ -384,6 +384,13 @@
       letter-spacing: 0.24em;
       color: rgba(255, 222, 164, 0.68);
     }
+    .loading-action {
+      margin-top: 6px;
+      font-size: 13px;
+      letter-spacing: 0.16em;
+      color: #ffe8b6;
+      animation: loading-breathe 2.2s ease-in-out infinite;
+    }
     .loading-bar {
       width: min(260px, 58vw);
       height: 2px;
@@ -407,6 +414,10 @@
       from { transform: translateX(-110%); }
       to { transform: translateX(260%); }
     }
+    @keyframes loading-breathe {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
   </style>
 
   <script src="./vendor/three-bundle.js" defer></script>
@@ -417,6 +428,7 @@
     <div class="loading-title">正在点亮跨年星河</div>
     <div class="loading-bar" aria-hidden="true"></div>
     <div class="loading-sub">瑞羊迎春 · 羽你同行</div>
+    <div id="loading-action" class="loading-action">轻点屏幕，开启音乐与盛典</div>
   </div>
   <div id="timeline-bar"></div>
   <div id="vignette-overlay"></div>
@@ -439,7 +451,6 @@
     <button class="btn" id="replay-btn">↻ 重播盛典</button>
     <button class="btn" id="pause-btn">⏸ 暂停</button>
     <button class="btn active" id="cam-mode-btn">🎬 电影运镜</button>
-    <button class="btn" id="audio-btn">🔇 开启音乐</button>
     <button class="btn" id="customize-btn">✎ 定制文字与照片</button>
     <button class="btn" id="fullscreen-btn">⛶ 全屏</button>
     <span class="tip">拖拽环视 · 单击放天灯 · 双击燃烟花</span>
@@ -717,25 +728,16 @@
     backgroundMusic.autoplay = true;
     backgroundMusic.volume = 0.56;
 
-    const audioBtn = document.getElementById('audio-btn');
-    audioBtn.title = '背景音乐：把回忆拼好给你';
-    let musicDesired = true;
+    let musicStarted = false;
     let autoplayBlocked = false;
 
-    function setMusicButtonState(active) {
-      audioBtn.classList.toggle('active', active);
-      audioBtn.textContent = active ? '🎵 音乐播放中' : '🔇 开启音乐';
-    }
-
     function tryPlayBackgroundMusic() {
-      if (!musicDesired) return Promise.resolve(false);
-      setMusicButtonState(true);
       return backgroundMusic.play().then(() => {
+        musicStarted = true;
         autoplayBlocked = false;
         return true;
       }).catch(() => {
         autoplayBlocked = true;
-        setMusicButtonState(false);
         return false;
       });
     }
@@ -743,9 +745,11 @@
     function armAutoplayUnlock() {
       const events = ['pointerdown', 'touchstart', 'mousedown', 'keydown', 'wheel'];
       const unlock = (event) => {
-        if (event.type !== 'keydown' && event.target?.closest?.('#audio-btn')) return;
         events.forEach((type) => window.removeEventListener(type, unlock, true));
-        if (!musicDesired) return;
+        if (autoplayBlocked && event.type === 'keydown') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
         if (autoplayBlocked && event.target?.tagName === 'CANVAS') {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -766,7 +770,7 @@
       if (!window.WeixinJSBridge || typeof window.WeixinJSBridge.invoke !== 'function') return false;
       try {
         window.WeixinJSBridge.invoke('getNetworkType', {}, () => {
-          if (musicDesired) tryPlayBackgroundMusic();
+          tryPlayBackgroundMusic();
         });
         return true;
       } catch (error) {
@@ -774,35 +778,27 @@
       }
     }
 
-    backgroundMusic.addEventListener('playing', () => setMusicButtonState(true));
-    backgroundMusic.addEventListener('pause', () => setMusicButtonState(false));
-    audioBtn.addEventListener('click', () => {
-      if (backgroundMusic.paused) {
-        musicDesired = true;
-        audioEngine.activate();
-        tryPlayBackgroundMusic();
-      } else {
-        musicDesired = false;
-        backgroundMusic.pause();
-        audioEngine.deactivate();
-        setMusicButtonState(false);
-      }
+    backgroundMusic.addEventListener('playing', () => {
+      musicStarted = true;
+      autoplayBlocked = false;
+    });
+    backgroundMusic.addEventListener('error', () => {
+      const action = document.getElementById('loading-action');
+      if (action) action.textContent = '音乐加载失败，请刷新页面重试';
     });
 
     tryPlayBackgroundMusic();
     tryWeixinAutoplay();
     armAutoplayUnlock();
     document.addEventListener('WeixinJSBridgeReady', () => {
-      if (musicDesired) {
-        tryWeixinAutoplay();
-        tryPlayBackgroundMusic();
-      }
+      tryWeixinAutoplay();
+      tryPlayBackgroundMusic();
     }, false);
     window.addEventListener('pageshow', () => {
-      if (musicDesired && backgroundMusic.paused) tryPlayBackgroundMusic();
+      if (!musicStarted && backgroundMusic.paused) tryPlayBackgroundMusic();
     });
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && musicDesired && backgroundMusic.paused) tryPlayBackgroundMusic();
+      if (!document.hidden && !musicStarted && backgroundMusic.paused) tryPlayBackgroundMusic();
     });
 
     // 全屏沉浸切换
@@ -4242,13 +4238,29 @@
       bloomPass.setSize(window.innerWidth, window.innerHeight);
     });
 
-    requestAnimationFrame(animate);
-    setTimeout(() => {
+    let showStarted = false;
+    let musicWaitTimer = 0;
+    function startShow() {
+      if (showStarted) return;
+      showStarted = true;
+      if (musicWaitTimer) clearInterval(musicWaitTimer);
+      startTime = performance.now();
+      prevFrameNow = performance.now();
+      isPaused = false;
+      requestAnimationFrame(animate);
       const loadingScreen = document.getElementById('loading-screen');
       if (!loadingScreen) return;
       loadingScreen.classList.add('is-hidden');
       setTimeout(() => loadingScreen.remove(), 700);
-    }, 280);
+    }
+    if (musicStarted) {
+      startShow();
+    } else {
+      backgroundMusic.addEventListener('playing', startShow, { once: true });
+      musicWaitTimer = setInterval(() => {
+        if (musicStarted) startShow();
+      }, 150);
+    }
     });
   </script>
 </body>
