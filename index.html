@@ -1774,7 +1774,7 @@
       return resource;
     }
 
-    function createVideoFrameMesh(resource) {
+    function createVideoFrameMesh(resource, index) {
       const aspect = Math.max(1.05, Math.min(1.9, resource.width / Math.max(1, resource.height)));
       const baseH = 2.65;
       const baseW = baseH * aspect;
@@ -1791,6 +1791,22 @@
       const videoMesh = new THREE.Mesh(new THREE.PlaneGeometry(baseW, baseH), videoMat);
       group.add(videoMesh);
 
+      const placeholderTexture = new THREE.TextureLoader().load(createPlaceholderPhotoUrl(index));
+      placeholderTexture.colorSpace = THREE.SRGBColorSpace;
+      const placeholderMat = new THREE.MeshBasicMaterial({
+        map: placeholderTexture,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const placeholderMesh = new THREE.Mesh(new THREE.PlaneGeometry(baseW, baseH), placeholderMat);
+      placeholderMesh.position.z = 0.004;
+      group.add(placeholderMesh);
+      const hidePlaceholder = () => { placeholderMesh.visible = false; };
+      if (resource.video.readyState >= 2) hidePlaceholder();
+      else resource.video.addEventListener('loadeddata', hidePlaceholder, { once: true });
+
       const borderMat = new THREE.MeshBasicMaterial({
         map: createVideoBorderTexture(aspect),
         transparent: true,
@@ -1805,6 +1821,7 @@
       group.userData.setOpacity = (opacity) => {
         videoMat.opacity = opacity * 0.97;
         borderMat.opacity = opacity;
+        placeholderMat.opacity = opacity * 0.96;
       };
       return group;
     }
@@ -1814,7 +1831,7 @@
       const resource = getVideoResource(index, media.src);
       await resource.readyPromise;
       if (resource.failed) return createPhotoFrameMesh(createPlaceholderPhotoUrl(index));
-      return createVideoFrameMesh(resource);
+      return createVideoFrameMesh(resource, index);
     }
 
     function applyFrameOpacity(frame, opacity) {
