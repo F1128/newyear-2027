@@ -1766,7 +1766,7 @@
         video.addEventListener('loadedmetadata', finish, { once: true });
         video.addEventListener('canplay', finish, { once: true });
         video.addEventListener('error', fail, { once: true });
-        setTimeout(finish, 2500);
+        setTimeout(finish, 1400);
       });
       video.addEventListener('loadeddata', () => video.play().catch(() => {}), { once: true });
       video.load();
@@ -3379,6 +3379,9 @@
       ];
 
       const displayMedia = resolveDisplayMedia(urls);
+      displayMedia.forEach((media, index) => {
+        if (media.type === 'video') getVideoResource(index, media.src);
+      });
       for (let i = 0; i < Math.min(PHOTO_SLOT_COUNT, displayMedia.length); i++) {
         const cMesh = await createMediaFrame(displayMedia[i], i);
         if (cMesh) {
